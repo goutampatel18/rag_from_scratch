@@ -1,4 +1,6 @@
 
+from pathlib import Path
+
 from src.document_loader import load_documents
 from src.text_cleaner import clean_documents
 from src.chunker import chunk_documents
@@ -13,40 +15,54 @@ def initialize_rag():
 
     print("\nInitializing RAG system...")
 
-    # 1. Load documents
-    documents = load_documents("data/documents")
+    index_path = Path("vector_store/faiss.index")
+    documents_path = Path("vector_store/documents.pkl")
 
-    if not documents:
-        raise RuntimeError("No PDF documents found.")
-
-    print(f"Loaded {len(documents)} pages.")
-
-    # 2. Clean documents
-    cleaned_documents = clean_documents(documents)
-
-    # 3. Chunk documents
-    chunks = chunk_documents(cleaned_documents)
-
-    if not chunks:
-        raise RuntimeError("No document chunks generated.")
-
-    print(f"Generated {len(chunks)} chunks.")
-
-    # 4. Initialize embedding model
     embedding_model = EmbeddingModel()
 
-    # 5. Generate document embeddings
-    texts = [chunk["content"] for chunk in chunks]
-    embeddings = embedding_model.generate_embeddings(texts)
+    # Check whether saved vector store exists
+    if index_path.exists() and documents_path.exists():
 
-    # 6. Initialize vector store
-    vector_store = VectorStore(dimension=384)
-    vector_store.add_documents(chunks, embeddings)
+        print("Loading existing vector store...")
 
-    # 7. Initialize retriever
-    retriever = Retriever(embedding_model, vector_store)
+        vector_store = VectorStore.load("vector_store")
 
-    # 8. Initialize LLM
+    else:
+
+        print("No saved vector store found. Building a new one...")
+
+        documents = load_documents("data/documents")
+
+        if not documents:
+            raise RuntimeError("No PDF documents found.")
+
+        print(f"Loaded {len(documents)} pages.")
+
+        cleaned_documents = clean_documents(documents)
+
+        chunks = chunk_documents(cleaned_documents)
+
+        if not chunks:
+            raise RuntimeError("No document chunks generated.")
+
+        print(f"Generated {len(chunks)} chunks.")
+
+        texts = [chunk["content"] for chunk in chunks]
+
+        embeddings = embedding_model.generate_embeddings(texts)
+
+        vector_store = VectorStore(dimension=384)
+
+        vector_store.add_documents(chunks, embeddings)
+
+        # Save for future startups
+        vector_store.save("vector_store")
+
+    retriever = Retriever(
+        embedding_model,
+        vector_store
+    )
+
     generator = LLMGenerator(model="mistral:latest")
 
     print("\nRAG system is ready!")
@@ -56,22 +72,17 @@ def initialize_rag():
 
 def ask_question(query, retriever, generator):
 
-    # Retrieve relevant documents
     results = retriever.retrieve(query, top_k=3)
 
     if not results:
         return "No relevant information was found."
 
-    # Construct prompt
     prompt = build_rag_prompt(query, results)
 
-    # Generate answer
-    answer = generator.generate(
+    return generator.generate(
         prompt=prompt,
         temperature=0.2
     )
-
-    return answer
 
 
 def main():
@@ -94,6 +105,7 @@ def main():
 
         try:
             answer = ask_question(query, retriever, generator)
+
             print("\nAnswer:\n")
             print(answer)
 
