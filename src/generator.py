@@ -19,14 +19,33 @@ class LLMGenerator:
         response = ollama.chat(
             model=self.model,
             messages=[
-                {
-                    "role": "user",
-                    "content": prompt
-                }
+                {"role": "user", "content": prompt}
             ],
-            options={
-                "temperature": temperature
-            }
+            options={"temperature": temperature}
         )
 
         return response["message"]["content"].strip()
+
+    def generate_stream(
+        self,
+        prompt: str,
+        temperature: float = 0.2
+    ):
+
+        if not prompt or not prompt.strip():
+            raise ValueError("Prompt cannot be empty.")
+
+        stream = ollama.chat(
+            model=self.model,
+            messages=[
+                {"role": "user", "content": prompt}
+            ],
+            options={"temperature": temperature},
+            stream=True
+        )
+
+        for chunk in stream:
+            content = chunk["message"]["content"]
+
+            if content:
+                yield content
